@@ -1,0 +1,93 @@
+blueprint:
+  name: Purificateur d'air Auto-Commutation (Multiple)
+  description: |
+    <br>
+    <b>📘Ce blueprint allume plusieurs purificateurs d'air en fonction d'entités, d'interrupteurs ou d'interrupteurs manuels sur l'appareil, puis les éteint automatiquement. Le délai après l'exécution de l'action est de 3 minutes.</b>
+    <br><br>
+    📅 <b>Interrupteurs, entités, zones</b> : Les purificateurs d'air sont allumés selon un interrupteur, une entité ou une zone, et automatiquement éteints lorsque la valeur d'air définie est atteinte.<br>
+    ⏰ <b>Extinction automatique</b> : Les purificateurs d'air sont automatiquement éteints en fonction de la valeur d'air définie et d'un déclenchement manuel sur l'appareil.
+  domain: automation
+  input:
+    manual_toggle:
+      name: Interrupteur ou entité
+      description: Interrupteur ou entité permettant d'activer manuellement le purificateur d'air (extinction automatique).
+      selector:
+        entity:
+          domain:
+            - input_boolean
+            - switch
+            - light
+            - fan
+            - binary_sensor
+    manual_toggle_state:
+      name: État de l'interrupteur ou de l'entité
+      description: État qui déclenche l'automatisation (on ou off)
+      default: "on"
+      selector:
+        select:
+          options:
+            - "on"
+            - "off"
+    pm2_5_sensor:
+      name: Capteur PM2.5
+      description: Capteur PM2.5 pour les purificateurs d'air
+      selector:
+        entity:
+          domain: sensor
+    ppm_threshold:
+      name: Seuil PM2.5
+      description: Valeur seuil (PPM) pour l'extinction des purificateurs d'air
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+    fan_entities:
+      name: Purificateurs d'air
+      description: Entités, zones ou appareils des purificateurs d'air souhaités
+      selector:
+        target:
+          entity:
+            domain: fan
+
+trigger:
+  - platform: state
+    entity_id: !input pm2_5_sensor
+    id: autooff
+  - platform: state
+    entity_id: !input manual_toggle
+    to: !input manual_toggle_state
+    id: manual
+
+condition: []
+
+action:
+  - choose:
+      # Commande automatique basée sur le PM2.5
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.id == 'autooff' }}"
+        sequence:
+          - delay:
+              minutes: 3 # Attendre 3 minutes pour obtenir la valeur réelle de PM2.5
+          - condition: numeric_state
+            entity_id: !input pm2_5_sensor
+            below: !input ppm_threshold # Vérifier si la valeur PM2.5 est inférieure au seuil
+          - service: fan.turn_off
+            target: !input fan_entities
+      # Commande manuelle
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.id == 'manual' }}"
+        sequence:
+          - service: fan.turn_on
+            target: !input fan_entities
+          - delay:
+              minutes: 3 # Attendre 3 minutes pour obtenir la valeur réelle de PM2.5
+          - condition: numeric_state
+            entity_id: !input pm2_5_sensor
+            below: !input ppm_threshold # Vérifier si la valeur PM2.5 est inférieure au seuil
+          - service: fan.turn_off
+            target: !input fan_entities
+mode: single
